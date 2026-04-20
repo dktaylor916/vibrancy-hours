@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NYC Vibrancy Hours</title>
+
+  <link href="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.css" rel="stylesheet" />
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #0e0e1a;
+      color: #fff;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    #map { position: absolute; inset: 0; }
+
+    /* ── Control Panel ────────────────────────────────────────────── */
+    #panel {
+      position: absolute;
+      bottom: 32px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(680px, 92vw);
+      background: rgba(14, 14, 26, 0.88);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 16px;
+      padding: 20px 28px 18px;
+      z-index: 10;
+    }
+
+    #panel-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+
+    #time-label {
+      font-size: 2rem;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      color: #fff;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #day-toggle {
+      display: flex;
+      gap: 6px;
+    }
+
+    .day-btn {
+      padding: 4px 14px;
+      border-radius: 20px;
+      border: 1px solid rgba(255,255,255,0.2);
+      background: transparent;
+      color: rgba(255,255,255,0.5);
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+    }
+    .day-btn.active {
+      background: #4f8ef7;
+      border-color: #4f8ef7;
+      color: #fff;
+    }
+
+    #slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 4px;
+      background: rgba(255,255,255,0.12);
+      outline: none;
+      cursor: pointer;
+      accent-color: #4f8ef7;
+      margin-bottom: 10px;
+    }
+    #slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #4f8ef7;
+      box-shadow: 0 0 0 3px rgba(79,142,247,0.3);
+      cursor: pointer;
+    }
+
+    #tick-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.65rem;
+      color: rgba(255,255,255,0.3);
+      letter-spacing: 0.3px;
+      padding: 0 2px;
+    }
+
+    /* ── Legend ────────────────────────────────────────────────────── */
+    #legend {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      background: rgba(14, 14, 26, 0.85);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 12px;
+      padding: 14px 16px;
+      z-index: 10;
+      min-width: 140px;
+    }
+    #legend h3 {
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: rgba(255,255,255,0.45);
+      margin-bottom: 10px;
+    }
+    .legend-bar {
+      height: 8px;
+      border-radius: 4px;
+      background: linear-gradient(to right,
+        rgba(30,60,120,0.4),
+        #4f8ef7,
+        #44e3b0,
+        #ffd23f,
+        #ff4d4d
+      );
+      margin-bottom: 5px;
+    }
+    .legend-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.65rem;
+      color: rgba(255,255,255,0.4);
+    }
+
+    /* ── Title + City picker ───────────────────────────────────────── */
+    #title {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    #title h1 {
+      font-size: 1.1rem;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+      white-space: nowrap;
+    }
+    #city-select {
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 8px;
+      color: #fff;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 4px 28px 4px 10px;
+      cursor: pointer;
+      outline: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='rgba(255,255,255,0.4)'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 8px center;
+    }
+    #city-select:hover { border-color: rgba(255,255,255,0.3); }
+
+    /* ── Hex Info Panel ────────────────────────────────────────────── */
+    #info-panel {
+      position: absolute;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(320px, 88vw);
+      background: rgba(14, 14, 26, 0.92);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 14px;
+      padding: 16px 18px;
+      z-index: 20;
+      display: none;
+    }
+    #info-panel.visible { display: block; }
+
+    #info-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    #info-header h2 {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: #fff;
+    }
+    #info-close {
+      background: none;
+      border: none;
+      color: rgba(255,255,255,0.4);
+      font-size: 1rem;
+      cursor: pointer;
+      line-height: 1;
+      padding: 0 2px;
+    }
+    #info-close:hover { color: #fff; }
+
+    .cat-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+    }
+    .cat-row:last-child { border-bottom: none; }
+
+    .cat-bar-wrap {
+      flex: 1;
+      height: 4px;
+      background: rgba(255,255,255,0.08);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .cat-bar {
+      height: 100%;
+      border-radius: 2px;
+      background: #4f8ef7;
+    }
+    .cat-name {
+      font-size: 0.72rem;
+      color: rgba(255,255,255,0.7);
+      width: 140px;
+      flex-shrink: 0;
+      text-transform: capitalize;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .cat-count {
+      font-size: 0.72rem;
+      font-variant-numeric: tabular-nums;
+      color: rgba(255,255,255,0.5);
+      width: 24px;
+      text-align: right;
+      flex-shrink: 0;
+    }
+    #info-summary {
+      font-size: 0.7rem;
+      color: rgba(255,255,255,0.35);
+      margin-bottom: 10px;
+    }
+  </style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<div id="title">
+  <h1 id="title-text">Vibrancy Hours</h1>
+  <select id="city-select" onchange="switchCity(this.value)"></select>
+</div>
+
+<div id="legend">
+  <h3>Open venues</h3>
+  <div class="legend-bar"></div>
+  <div class="legend-labels">
+    <span>Fewer</span>
+    <span>More</span>
+  </div>
+</div>
+
+<div id="info-panel">
+  <div id="info-header">
+    <h2 id="info-title">Venue breakdown</h2>
+    <button id="info-close" onclick="closeInfo()">✕</button>
+  </div>
+  <div id="info-summary"></div>
+  <div id="info-cats"></div>
+</div>
+
+<div id="panel">
+  <div id="panel-header">
+    <div id="time-label">12:00 AM</div>
+    <div id="day-toggle">
+      <button class="day-btn active" id="btn-wd" onclick="setDay('wd')">Weekday</button>
+      <button class="day-btn" id="btn-sat" onclick="setDay('sat')">Saturday</button>
+    </div>
+  </div>
+  <input type="range" id="slider" min="0" max="29" step="1" value="0" />
+  <div id="tick-row">
+    <span>12 AM</span>
+    <span>6 AM</span>
+    <span>12 PM</span>
+    <span>6 PM</span>
+    <span>12 AM</span>
+    <span>6 AM+</span>
+  </div>
+</div>
+
+<script src="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/deck.gl@9/dist.min.js"></script>
+
+<script>
+// ── Colour scale ────────────────────────────────────────────────────────────
+// Maps a normalised value t ∈ [0,1] to an RGBA array.
+// Stops: transparent → deep blue → cyan → yellow → red
+const COLOR_STOPS = [
+  [0,   [20,  30,  80,  0  ]],
+  [0.05,[50,  100, 220, 160]],
+  [0.25,[79,  142, 247, 200]],
+  [0.5, [68,  227, 176, 220]],
+  [0.75,[255, 210, 63,  230]],
+  [1,   [255, 77,  77,  240]],
+];
+
+function lerpColor(count, maxVal) {
+  // Square-root normalisation so even count=1 is clearly visible.
+  // Without this, a single open venue scores ~2% of max and renders near-black.
+  if (count <= 0) return COLOR_STOPS[0][1];
+  const t = Math.sqrt(count / maxVal);
+  for (let i = 1; i < COLOR_STOPS.length; i++) {
+    const [t1, c1] = COLOR_STOPS[i];
+    const [t0, c0] = COLOR_STOPS[i - 1];
+    if (t <= t1) {
+      const f = (t - t0) / (t1 - t0);
+      return c0.map((v, j) => Math.round(v + f * (c1[j] - v)));
+    }
+  }
+  return COLOR_STOPS[COLOR_STOPS.length - 1][1];
+}
+
+// ── Time label formatting ────────────────────────────────────────────────────
+function formatHour(h) {
+  const next = h >= 24;
+  const base = next ? h - 24 : h;
+  const suffix = base < 12 ? "AM" : "PM";
+  const hr = base % 12 === 0 ? 12 : base % 12;
+  return `${hr}:00 ${suffix}${next ? " (+1)" : ""}`;
+}
+
+// ── State ───────────────────────────────────────────────────────────────────
+let hexData = [];
+let maxWd = 1;
+let maxSat = 1;
+let currentHour = 0;
+let currentDay = "wd";
+let deckLayer = null;
+
+// ── Map setup ───────────────────────────────────────────────────────────────
+// Centre/zoom are overridden once city_config.json loads
+const map = new maplibregl.Map({
+  container: "map",
+  style: "https://basemaps.cartocdn.com/gl/dark-matter-nolabels-gl-style/style.json",
+  center: [-73.98, 40.73],
+  zoom: 10,
+  pitch: 45,
+  bearing: -17,
+});
+
+// ── deck.gl overlay ──────────────────────────────────────────────────────────
+const { MapboxOverlay, GeoJsonLayer } = deck;
+
+const deckOverlay = new MapboxOverlay({ layers: [] });
+map.addControl(deckOverlay);
+
+function buildLayer() {
+  const maxVal = currentDay === "wd" ? maxWd : maxSat;
+  const h = currentHour;
+  const day = currentDay;
+
+  return new GeoJsonLayer({
+    id: "h3-hours",
+    data: hexData,
+    pickable: true,
+    stroked: false,
+    filled: true,
+    extruded: true,
+    getFillColor: f => {
+      const count = (f.properties[day] && f.properties[day][h]) || 0;
+      return lerpColor(count, maxVal);
+    },
+    getElevation: f => {
+      const count = (f.properties[day] && f.properties[day][h]) || 0;
+      return count * 20;
+    },
+    updateTriggers: {
+      getFillColor: [h, day, maxVal],
+      getElevation: [h, day],
+    },
+    transitions: {
+      getFillColor: 200,
+      getElevation: 200,
+    },
+    onClick: ({ object }) => {
+      if (object) showInfo(object.properties);
+    },
+  });
+}
+
+// ── Info panel ───────────────────────────────────────────────────────────────
+const CAT_LABELS = {
+  restaurant: "Restaurant",
+  casual_eatery: "Casual Eatery",
+  cafe: "Café",
+  fast_food: "Fast Food",
+  alcoholic_beverage_venue: "Alcoholic Beverage",
+  coffee_shop: "Coffee Shop",
+  dessert_shop: "Dessert Shop",
+  bar: "Bar",
+  lounge: "Lounge",
+  brewery_winery_distillery: "Brewery / Winery",
+  nightlife_venue: "Nightlife",
+  gaming_venue: "Gaming",
+  performing_arts_venue: "Performing Arts",
+};
+
+function showInfo(props) {
+  _lastInfoProps = props;
+  const catKey = currentDay === "wd" ? "cats_wd" : "cats_sat";
+  const cats = props[catKey] || {};
+  const h = currentHour;
+
+  // Build rows: only categories with at least one venue open right now
+  const rows = Object.entries(cats)
+    .map(([cat, counts]) => ({ cat, open: counts[h] || 0 }))
+    .filter(r => r.open > 0)
+    .sort((a, b) => b.open - a.open);
+
+  const totalOpen = props[currentDay]?.[h] || 0;
+
+  document.getElementById("info-summary").textContent =
+    `${totalOpen} open of ${props.total} total venues`;
+
+  if (rows.length === 0) {
+    document.getElementById("info-cats").innerHTML =
+      `<p style="font-size:0.72rem;color:rgba(255,255,255,0.3);padding-top:4px">Nothing open at this hour</p>`;
+  } else {
+    const maxOpen = rows[0].open;
+    document.getElementById("info-cats").innerHTML = rows
+      .map(({ cat, open }) => `
+        <div class="cat-row">
+          <span class="cat-name">${CAT_LABELS[cat] || cat}</span>
+          <div class="cat-bar-wrap">
+            <div class="cat-bar" style="width:${(open / maxOpen) * 100}%"></div>
+          </div>
+          <span class="cat-count">${open}</span>
+        </div>`)
+      .join("");
+  }
+
+  document.getElementById("info-panel").classList.add("visible");
+}
+
+function closeInfo() {
+  document.getElementById("info-panel").classList.remove("visible");
+}
+
+function render() {
+  deckOverlay.setProps({ layers: [buildLayer()] });
+}
+
+// ── City switching ────────────────────────────────────────────────────────────
+let citiesBuilt = {};
+
+function switchCity(cityKey) {
+  const cfg = citiesBuilt[cityKey];
+  if (!cfg) return;
+
+  // Update URL param without reloading the page
+  const url = new URL(window.location);
+  url.searchParams.set("city", cityKey);
+  window.history.replaceState({}, "", url);
+
+  document.getElementById("title-text").textContent = cfg.name + " Vibrancy Hours";
+  map.jumpTo({ center: cfg.center, zoom: cfg.zoom });
+  closeInfo();
+
+  fetch(cfg.file)
+    .then(r => r.json())
+    .then(data => {
+      hexData = data;
+      maxWd   = data.meta.maxWd;
+      maxSat  = data.meta.maxSat;
+      render();
+    })
+    .catch(err => {
+      console.error(`Failed to load ${cfg.file}:`, err);
+      alert(`Could not load ${cfg.file} — run build_h3_grid.py --city ${cityKey} first.`);
+    });
+}
+
+// ── Load data ────────────────────────────────────────────────────────────────
+fetch("cities_built.json")
+  .then(r => r.json())
+  .then(built => {
+    citiesBuilt = built;
+    const select = document.getElementById("city-select");
+    select.innerHTML = Object.entries(built)
+      .map(([key, cfg]) => `<option value="${key}">${cfg.name}</option>`)
+      .join("");
+
+    // Honour ?city= URL param, fall back to first available
+    const urlCity = new URLSearchParams(window.location.search).get("city");
+    const initialCity = (urlCity && built[urlCity]) ? urlCity : Object.keys(built)[0];
+    select.value = initialCity;
+    switchCity(initialCity);
+  })
+  .catch(() => {
+    alert("No cities built yet — run build_h3_grid.py --city <city> first.");
+  });
+
+// ── Slider interaction ────────────────────────────────────────────────────────
+const slider = document.getElementById("slider");
+const timeLabel = document.getElementById("time-label");
+
+let _lastInfoProps = null;
+
+slider.addEventListener("input", () => {
+  currentHour = parseInt(slider.value, 10);
+  timeLabel.textContent = formatHour(currentHour);
+  render();
+  // Refresh info panel if it's open
+  if (_lastInfoProps && document.getElementById("info-panel").classList.contains("visible")) {
+    showInfo(_lastInfoProps);
+  }
+});
+
+// ── Day toggle ────────────────────────────────────────────────────────────────
+function setDay(day) {
+  currentDay = day;
+  document.getElementById("btn-wd").classList.toggle("active", day === "wd");
+  document.getElementById("btn-sat").classList.toggle("active", day === "sat");
+  render();
+  if (_lastInfoProps && document.getElementById("info-panel").classList.contains("visible")) {
+    showInfo(_lastInfoProps);
+  }
+}
+
+// Initialise label
+timeLabel.textContent = formatHour(currentHour);
+</script>
+</body>
+</html>
